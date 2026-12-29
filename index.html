@@ -290,10 +290,24 @@ body {
 .hist-btn:hover { border-color: var(--accent); color: var(--accent); }
 .hist-btn.danger:hover:not(:disabled) { border-color: #b91c1c; background: #dc2626; color: #fff; }
 /* 打印页样式（打印弹窗中预览 & 实际打印） */
+#printRoot { display: none; }
 @media print {
-  body { background: #fff; }
-  .print-sheet { page-break-after: always; padding: 10mm; }
-  .print-sheet:last-child { page-break-after: auto; }
+  html, body { width: auto; overflow: visible; min-height: 0; padding: 0; background: white; }
+  body { display: block; }
+  body.print-ready > :not(#printRoot) { display: none !important; }
+  body.print-ready > #printRoot {
+    display: block; font-family: -apple-system, sans-serif;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .print-sheet + .print-sheet { page-break-before: always; break-before: page; }
+  .print-sheet { display: grid; place-items: center; }
+  .print-sheet table { table-layout: fixed; border-collapse: collapse; border: 2.5px solid #000; }
+  .print-sheet td {
+    text-align: center; vertical-align: middle; line-height: 1;
+    border: 1px solid #999; background: #fff;
+  }
+  .print-sheet .thick-left { border-left: 2.5px solid #000; }
+  .print-sheet .thick-top { border-top: 2.5px solid #000; }
 }
 
 /* ── 响应式 ── */
@@ -371,8 +385,10 @@ body {
   .phone-layout .footer { gap: 8px 10px; }
 }
 </style>
+<style id="printLayout" media="print"></style>
 </head>
 <body>
+<div id="printRoot"></div>
 
 <div class="container">
   <!-- 顶部 -->
@@ -1129,69 +1145,49 @@ function updatePrintGivensOptions(preferredTarget) {
   select.value = String(selected);
 }
 
-function generatePrintPage(size, difficulty, count, orientation, paper, pregenerated, perPageLimit, singlesOnly = true, givensTarget, boxToneKey = 'green', printTone = true) {
-  const cfg = BOARD_CONFIGS[size];
-  const br = cfg.boxRows, bc = cfg.boxCols;
+function preparePrintSheets(size, orientation, paper, puzzles, perPage, boxToneKey, printTone) {
+  const { boxRows: br, boxCols: bc } = BOARD_CONFIGS[size];
   const tone = BOX_TONE_OPTIONS[boxToneKey] || BOX_TONE_OPTIONS.green;
-
-  const isLandscape = orientation === 'landscape';
-  const puzzlesPerSheet = Math.max(1, Math.min(count, perPageLimit || count, printPerPageCap(paper, size)));
-  const { cols, rows, gap, side, contentHeight } = calcPrintLayout(size, puzzlesPerSheet, paper, isLandscape);
+  const landscape = orientation === 'landscape';
+  const { cols, rows, gap, side, contentHeight } = calcPrintLayout(size, perPage, paper, landscape);
 
   // 留出不足两个像素的取整余量，避免浏览器额外分页。
-  let html = `<!doctype html><html><head><meta charset="UTF-8"><title>数独打印</title><style>
-    @page { size: ${paper} ${isLandscape ? 'landscape' : 'portrait'}; margin: ${PRINT_MARGIN_MM}mm; }
-    body { font-family: -apple-system, sans-serif; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .page + .page { break-before: page; }
-    .grid {
-      display: grid; height: ${contentHeight - 0.4}mm; gap: ${gap}mm;
+  document.getElementById('printLayout').textContent = `
+    @page { size: ${paper} ${landscape ? 'landscape' : 'portrait'}; margin: ${PRINT_MARGIN_MM}mm; }
+    .print-sheet {
+      height: ${contentHeight - 0.4}mm; gap: ${gap}mm;
       grid-template-columns: repeat(${cols}, minmax(0, 1fr));
       grid-template-rows: repeat(${rows}, minmax(0, 1fr));
-      place-items: center;
     }
-    .puzzle-board table {
-      width: ${side}mm; height: ${side}mm; table-layout: fixed;
-      border-collapse: collapse; border: 2.5px solid #000;
-    }
-    .puzzle-board tr { height: ${100 / size}%; }
-    .puzzle-board td {
-      padding: 0; text-align: center; vertical-align: middle; line-height: 1;
-      font-size: ${(side / size * 0.55).toFixed(2)}mm; border: 1px solid #999; background: #fff;
-    }
+    .print-sheet table { width: ${side}mm; height: ${side}mm; }
+    .print-sheet tr { height: ${100 / size}%; }
+    .print-sheet td { font-size: ${(side / size * 0.55).toFixed(2)}mm; }
+    .print-sheet .tone-b { background: ${tone.color}; }
   `;
-  if (printTone) html += '.puzzle-board .tone-b { background: ' + tone.color + '; }';
-  html += '.puzzle-board .thick-right { border-right: 2.5px solid #000; }';
-  html += '.puzzle-board .thick-bottom { border-bottom: 2.5px solid #000; }';
-  html += '.puzzle-board .thick-top { border-top: 2.5px solid #000; }';
-  html += '.puzzle-board .thick-left { border-left: 2.5px solid #000; }';
-  html += '</style></head><body>';
 
-  for (let p = 0; p < count; p += puzzlesPerSheet) {
-    html += '<div class="page"><div class="grid">';
-    for (let i = p; i < Math.min(p + puzzlesPerSheet, count); i++) {
-      html += '<div class="puzzle"><div class="puzzle-board"><table>';
-      const puzzle = (pregenerated && pregenerated[i]) ? pregenerated[i].puzzle : generatePuzzle(size, difficulty, singlesOnly, givensTarget).puzzle;
-      for (let r = 0; r < size; r++) {
-        html += '<tr>';
-        for (let c = 0; c < size; c++) {
-          let cls = '';
-          if (printTone && (Math.floor(r / br) + Math.floor(c / bc)) % 2 === 1) cls += ' tone-b';
-          if (c % bc === 0) cls += ' thick-left';
-          if (c === size - 1) cls += ' thick-right';
-          if (r % br === 0) cls += ' thick-top';
-          if (r === size - 1) cls += ' thick-bottom';
-          const val = Number(puzzle[r][c]) || 0;
-          html += '<td class="' + cls + '">' + (val !== 0 ? val : '') + '</td>';
-        }
-        html += '</tr>';
-      }
-      html += '</table></div></div>';
+  const sheets = document.createDocumentFragment();
+  let sheet;
+  puzzles.forEach(({ puzzle }, i) => {
+    if (i % perPage === 0) {
+      sheet = document.createElement('div');
+      sheet.className = 'print-sheet';
+      sheets.appendChild(sheet);
     }
-    html += '</div></div>';
-  }
-
-  html += '</body></html>';
-  return html;
+    const table = document.createElement('table');
+    sheet.appendChild(table);
+    for (let r = 0; r < size; r++) {
+      const row = table.insertRow();
+      for (let c = 0; c < size; c++) {
+        const cell = row.insertCell();
+        if (printTone && (Math.floor(r / br) + Math.floor(c / bc)) % 2 === 1) cell.classList.add('tone-b');
+        if (c % bc === 0) cell.classList.add('thick-left');
+        if (r % br === 0) cell.classList.add('thick-top');
+        cell.textContent = Number(puzzle[r][c]) || '';
+      }
+    }
+  });
+  document.getElementById('printRoot').replaceChildren(sheets);
+  document.body.classList.add('print-ready');
 }
 
 function doPrint(pregenerated) {
@@ -1230,17 +1226,16 @@ function doPrint(pregenerated) {
     saveHistory(entry);
   }
 
-  const html = generatePrintPage(size, difficulty, count, orientation, paper, puzzles, perPage, singlesOnly, givensTarget, boxToneKey, printTone);
-  const iframe = document.createElement('iframe');
-  iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-  iframe.srcdoc = html;
-  document.body.appendChild(iframe);
-  iframe.onload = function() {
-    const iw = iframe.contentWindow;
-    iw.onafterprint = function() { document.body.removeChild(iframe); };
-    setTimeout(function() { iw.focus(); iw.print(); }, 400);
-  };
+  // 直接打印主文档，避免手机打印预览选中 iframe 外的游戏界面。
+  preparePrintSheets(size, orientation, paper, puzzles, perPage, boxToneKey, printTone);
+  window.print();
 }
+
+window.addEventListener('afterprint', () => {
+  document.body.classList.remove('print-ready');
+  document.getElementById('printRoot').replaceChildren();
+  document.getElementById('printLayout').textContent = '';
+});
 
 // ==================== 解题分析 ====================
 
