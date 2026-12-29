@@ -469,7 +469,7 @@ body {
     <div class="print-row"><label>方向</label><select id="printOrient"><option value="portrait" selected>纵向</option><option value="landscape">横向</option></select></div>
     <div class="print-row"><label>唯一候选</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printSinglesToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
     <div class="print-row"><label>打印底色</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printToneToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
-    <p style="font-size:12px;color:#999;margin-top:8px;">题目越多，格子自动越小；题目越少，格子越大。若预览无底色，请在系统打印窗口开启“背景图形/背景颜色”。双面打印、长短边翻转请在系统打印对话框中选择。</p>
+    <p style="font-size:12px;color:#555;margin-top:8px;">每页两题时，纵向上下对折，横向左右对折。请在打印窗口选择相同纸张和方向，缩放 100%，每张纸打印 1 页，关闭页眉页脚。若无底色，请开启“背景图形”。双面及翻转方式在打印窗口设置。</p>
     <button id="printGoBtn" type="button">预览并打印</button>
     <div class="history-list">
       <div class="history-head">
@@ -513,7 +513,7 @@ const BOARD_CONFIGS = {
 const PAPER_SIZES = {
   A4: { w: 210, h: 297 },
   A5: { w: 148, h: 210 },
-  Letter: { w: 216, h: 279 },
+  Letter: { w: 215.9, h: 279.4 },
 };
 
 const BOX_TONE_OPTIONS = {
@@ -1076,45 +1076,19 @@ function clearWrongAnswers() {
 
 // ==================== 打印 ====================
 
-function calcPrintLayout(size, count, pageW, pageH, perPageLimit) {
-  const gapMM = 5, boardExtraMM = 3;
-  const pageCount = Math.max(1, Math.min(count, perPageLimit || count));
-  const ranges = {
-    4:  { max: 26, min: 8  },
-    6:  { max: 20, min: 5  },
-    9:  { max: 18, min: 4.2 },
-    16: { max: 10, min: 2.6 },
-  };
-  const r = ranges[size];
-  let best = null, bestScore = 0;
+const PRINT_MARGIN_MM = 8;
 
-  for (let perRow = 1; perRow <= pageCount; perRow++) {
-    const rowsNeeded = Math.ceil(pageCount / perRow);
-    const usableW = pageW - (perRow - 1) * gapMM;
-    const usableH = pageH - (rowsNeeded - 1) * gapMM;
-    const cellByW = (usableW / perRow - boardExtraMM) / size;
-    const cellByH = (usableH / rowsNeeded - boardExtraMM) / size;
-    const cellMM = Math.min(cellByW, cellByH);
-    if (cellMM < r.min) continue;
-    const clamped = Math.min(cellMM, r.max);
-
-    const puzzleW = size * clamped + boardExtraMM;
-    const totalW = perRow * puzzleW + (perRow - 1) * gapMM;
-    const widthFill = Math.min(1, totalW / pageW);
-    const score = clamped * (0.5 + 0.5 * widthFill);
-
-    if (!best || score > bestScore) {
-      best = { cellMM: clamped, perRow, rowsPerPage: rowsNeeded, perPage: perRow * rowsNeeded };
-      bestScore = score;
-    }
-  }
-
-  if (best) return best;
-
-  const fallbackCell = r.min;
-  const perRow = Math.max(1, Math.floor((pageW + gapMM) / (size * fallbackCell + boardExtraMM + gapMM)));
-  const rowsNeeded = Math.ceil(pageCount / perRow);
-  return { cellMM: fallbackCell, perRow, rowsPerPage: rowsNeeded, perPage: perRow * rowsNeeded };
+function calcPrintLayout(size, perPage, paper, landscape) {
+  const sheet = PAPER_SIZES[paper] || PAPER_SIZES.A4;
+  const width = landscape ? sheet.h : sheet.w;
+  const height = landscape ? sheet.w : sheet.h;
+  const cols = perPage > 2 || (perPage === 2 && landscape) ? 2 : 1;
+  const rows = Math.ceil(perPage / cols);
+  // 每个分区四边等距留白，折线处的间距是纸边留白的两倍。
+  const gap = 2 * PRINT_MARGIN_MM;
+  const maxCell = { 4: 26, 6: 20, 9: 18, 16: 10 }[size];
+  const side = Math.min(width / cols - gap, height / rows - gap, maxCell * size);
+  return { cols, rows, gap, side, contentHeight: height - gap };
 }
 
 function printPerPageCap(paper, size) {
@@ -1160,28 +1134,31 @@ function generatePrintPage(size, difficulty, count, orientation, paper, pregener
   const br = cfg.boxRows, bc = cfg.boxCols;
   const tone = BOX_TONE_OPTIONS[boxToneKey] || BOX_TONE_OPTIONS.green;
 
-  const paperSize = PAPER_SIZES[paper] || PAPER_SIZES.A4;
   const isLandscape = orientation === 'landscape';
-  const pageW = (isLandscape ? paperSize.h : paperSize.w) - 16;
-  const pageH = (isLandscape ? paperSize.w : paperSize.h) - 16;
-  const cappedPerPage = Math.min(perPageLimit || count, printPerPageCap(paper, size));
+  const puzzlesPerSheet = Math.max(1, Math.min(count, perPageLimit || count, printPerPageCap(paper, size)));
+  const { cols, rows, gap, side, contentHeight } = calcPrintLayout(size, puzzlesPerSheet, paper, isLandscape);
 
-  const requestedPerPage = Math.max(1, Math.min(count, cappedPerPage));
-  const layout = calcPrintLayout(size, count, pageW, pageH, requestedPerPage);
-  const { cellMM, perRow, rowsPerPage, perPage } = layout;
-  const puzzlesPerSheet = Math.max(1, Math.min(requestedPerPage, perPage));
-
-  let html = '<html><head><meta charset="UTF-8"><title>数独打印</title><style>';
-  html += '@page { size: ' + paper + ' ' + (isLandscape ? 'landscape' : 'portrait') + '; margin: 8mm; }';
-  html += 'body { font-family: -apple-system, sans-serif; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }';
-  html += '.page { page-break-after: always; padding: 3mm 0; }';
-  html += '.page:last-child { page-break-after: auto; }';
-  html += '.page-title { text-align: center; font-size: 14px; margin-bottom: 4mm; color: #333; }';
-  html += '.grid { display: grid; grid-template-columns: repeat(' + perRow + ', max-content); justify-content: center; gap: 5mm; }';
-  html += '.puzzle { text-align: center; }';
-  html += '.puzzle-label { font-size: 9px; color: #999; margin-bottom: 1.5mm; }';
-  html += '.puzzle-board table { border-collapse: collapse; border: 2.5px solid #000; }';
-  html += '.puzzle-board td { width: ' + (cellMM * 0.95).toFixed(1) + 'mm; height: ' + (cellMM * 0.95).toFixed(1) + 'mm; text-align: center; vertical-align: middle; font-size: ' + (cellMM * 0.95 * 0.55).toFixed(1) + 'mm; border: 1px solid #999; empty-cells: show; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }';
+  // 留出不足两个像素的取整余量，避免浏览器额外分页。
+  let html = `<!doctype html><html><head><meta charset="UTF-8"><title>数独打印</title><style>
+    @page { size: ${paper} ${isLandscape ? 'landscape' : 'portrait'}; margin: ${PRINT_MARGIN_MM}mm; }
+    body { font-family: -apple-system, sans-serif; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .page + .page { break-before: page; }
+    .grid {
+      display: grid; height: ${contentHeight - 0.4}mm; gap: ${gap}mm;
+      grid-template-columns: repeat(${cols}, minmax(0, 1fr));
+      grid-template-rows: repeat(${rows}, minmax(0, 1fr));
+      place-items: center;
+    }
+    .puzzle-board table {
+      width: ${side}mm; height: ${side}mm; table-layout: fixed;
+      border-collapse: collapse; border: 2.5px solid #000;
+    }
+    .puzzle-board tr { height: ${100 / size}%; }
+    .puzzle-board td {
+      padding: 0; text-align: center; vertical-align: middle; line-height: 1;
+      font-size: ${(side / size * 0.55).toFixed(2)}mm; border: 1px solid #999; background: #fff;
+    }
+  `;
   if (printTone) html += '.puzzle-board .tone-b { background: ' + tone.color + '; }';
   html += '.puzzle-board .thick-right { border-right: 2.5px solid #000; }';
   html += '.puzzle-board .thick-bottom { border-bottom: 2.5px solid #000; }';
