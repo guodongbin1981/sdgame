@@ -124,6 +124,10 @@ body {
 .cell.user-filled { color: #374151; font-weight: 280; }
 .cell.hint-filled { color: var(--accent); font-weight: 400; }
 .cell.error { color: #dc2626; }
+.dark-tone .box-tone-b .cell:not(:hover, .selected, .same-number) { color: var(--dark-ink, #fff); }
+.cell.user-filled { --dark-ink: #dceaff; }
+.cell.hint-filled { --dark-ink: #84ffba; }
+.cell.error { --dark-ink: #ffb4ac; }
 .cell.answer-wrong::after {
   content: '';
   position: absolute;
@@ -267,7 +271,8 @@ body {
 .help-modal button { width: 100%; }
 
 /* ── 打印弹窗 ── */
-.print-modal { max-width: 440px; text-align: left; }
+.print-modal { width: min(440px, 96vw); max-height: 94vh; max-height: 94dvh; overflow: auto; padding: 20px; text-align: left; }
+#pdfLink { display: block; padding: 12px; background: #166534; color: white; border-radius: 8px; margin: 12px 0; }
 .print-modal h2 { text-align: center; }
 .print-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
 .print-row label { font-size: 14px; color: #555; min-width: 50px; }
@@ -485,8 +490,10 @@ body {
     <div class="print-row"><label>方向</label><select id="printOrient"><option value="portrait" selected>纵向</option><option value="landscape">横向</option></select></div>
     <div class="print-row"><label>唯一候选</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printSinglesToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
     <div class="print-row"><label>打印底色</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printToneToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
+    <div class="print-row"><label for="printToneSelect">宫格色</label><select id="printToneSelect"></select></div>
     <p style="font-size:12px;color:#555;margin-top:8px;">每页两题时，纵向上下对折，横向左右对折。请在打印窗口选择相同纸张和方向，缩放 100%，每张纸打印 1 页，关闭页眉页脚。若无底色，请开启“背景图形”。双面及翻转方式在打印窗口设置。</p>
     <button id="printGoBtn" type="button">预览并打印</button>
+    <button id="pdfBtn" type="button">生成 PDF</button>
     <div class="history-list">
       <div class="history-head">
         <h3>📋 打印历史</h3>
@@ -494,6 +501,16 @@ body {
       </div>
       <div id="historyEntries"></div>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="pdfOverlay">
+  <div class="modal">
+    <h2 id="pdfSummary"></h2>
+    <a id="pdfLink" target="_blank" rel="noopener">打开题纸 PDF</a>
+    <p>如果文件已下载，请先打开下载的 PDF。<br>从 PDF 的分享菜单选择“打印”。</p>
+    <button id="pdfShare" type="button">分享 PDF</button>
+    <button id="pdfClose" type="button">返回游戏</button>
   </div>
 </div>
 
@@ -539,6 +556,12 @@ const BOX_TONE_OPTIONS = {
   pink: { label: '浅粉', color: '#f6dde5' },
   violet: { label: '浅紫', color: '#e9def7' },
   peach: { label: '浅桃', color: '#f7e2d1' },
+  forest: { label: '松柏绿', color: '#125346', dark: true },
+  ocean: { label: '深海蓝', color: '#163e70', dark: true },
+  amber: { label: '琥珀棕', color: '#70420b', dark: true },
+  berry: { label: '莓果红', color: '#782342', dark: true },
+  plum: { label: '葡萄紫', color: '#503276', dark: true },
+  slate: { label: '石墨灰', color: '#343e4e', dark: true },
 };
 
 const PRINT_PER_PAGE_CAPS = {
@@ -873,6 +896,8 @@ function countGivens(board) {
 }
 function applyBoxTone() {
   const tone = BOX_TONE_OPTIONS[state.boxToneKey] || BOX_TONE_OPTIONS.green;
+  boardEl.classList.toggle('dark-tone', !!tone.dark);
+  paintToneSelect(boxToneSelectEl, tone);
   document.documentElement.style.setProperty('--box-tone-b', tone.color);
   const sameNumberColors = state.boxToneKey === 'yellow'
     ? { bg: '#67e8f9', selectedBg: '#22d3ee', ring: '#0891b2' }
@@ -908,14 +933,19 @@ function updateGivensOptions(target) {
   });
   givensSelectEl.value = String(selected);
 }
+const printToneSelect = document.getElementById('printToneSelect');
+function paintToneSelect(select, tone) {
+  select.style.backgroundColor = tone.color;
+  select.style.color = tone.dark ? '#fff' : '#111';
+}
 function initBoxToneOptions() {
   boxToneSelectEl.replaceChildren();
   Object.entries(BOX_TONE_OPTIONS).forEach(([key, tone]) => {
     const option = document.createElement('option');
     option.value = key;
     option.textContent = tone.label;
-    option.style.backgroundColor = tone.color;
-    option.style.color = '#111';
+    paintToneSelect(option, tone);
+    printToneSelect.appendChild(option.cloneNode(true));
     boxToneSelectEl.appendChild(option);
   });
 }
@@ -1104,7 +1134,7 @@ function calcPrintLayout(size, perPage, paper, landscape) {
   const gap = 2 * PRINT_MARGIN_MM;
   const maxCell = { 4: 26, 6: 20, 9: 18, 16: 10 }[size];
   const side = Math.min(width / cols - gap, height / rows - gap, maxCell * size);
-  return { cols, rows, gap, side, contentHeight: height - gap };
+  return { width, height, cols, rows, gap, side, contentHeight: height - gap };
 }
 
 function printPerPageCap(paper, size) {
@@ -1162,7 +1192,7 @@ function preparePrintSheets(size, orientation, paper, puzzles, perPage, boxToneK
     .print-sheet table { width: ${side}mm; height: ${side}mm; }
     .print-sheet tr { height: ${100 / size}%; }
     .print-sheet td { font-size: ${(side / size * 0.55).toFixed(2)}mm; }
-    .print-sheet .tone-b { background: ${tone.color}; }
+    .print-sheet .tone-b { background: ${tone.color}; color: ${tone.dark ? '#fff' : '#111'}; }
   `;
 
   const sheets = document.createDocumentFragment();
@@ -1190,7 +1220,92 @@ function preparePrintSheets(size, orientation, paper, puzzles, perPage, boxToneK
   document.body.classList.add('print-ready');
 }
 
-function doPrint(pregenerated) {
+// PDF 只写入矢量线条、色块和数字。全部采用 ASCII，字符偏移即字节偏移。
+function buildPuzzlePdf(size, paper, orientation, puzzles, perPage, tone) {
+  const { width, height, cols, rows, side } = calcPrintLayout(size, perPage, paper, orientation === 'landscape');
+  const { boxRows: br, boxCols: bc } = BOARD_CONFIGS[size];
+  const pt = mm => (mm * 72 / 25.4).toFixed(3);
+  const step = side / size;
+  const font = step * 0.55;
+  const rgb = tone && tone.color.slice(1).match(/../g).map(hex => (parseInt(hex, 16) / 255).toFixed(4)).join(' ');
+  const objects = [null, '<< /Type /Catalog /Pages 2 0 R >>', null,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  const pages = [];
+  for (let start = 0; start < puzzles.length; start += perPage) {
+    const ops = [];
+    for (let i = 0; i < perPage && start + i < puzzles.length; i++) {
+      const board = puzzles[start + i].puzzle;
+      const x = (i % cols + 0.5) * width / cols - side / 2;
+      const y = height - (Math.floor(i / cols) + 0.5) * height / rows + side / 2;
+      const shaded = (r, c) => (Math.floor(r / br) + Math.floor(c / bc)) % 2;
+      if (tone) {
+        ops.push(rgb + ' rg');
+        for (let r = 0; r < size; r += br) for (let c = 0; c < size; c += bc) {
+          if (shaded(r, c)) ops.push(`${pt(x+c*step)} ${pt(y-(r+br)*step)} ${pt(bc*step)} ${pt(br*step)} re f`);
+        }
+      }
+      for (let j = 0; j <= size; j++) {
+        const line = n => j % n === 0 ? '0 G 1.6 w' : '0.6 G 0.65 w';
+        const xx = pt(x+j*step), yy = pt(y-j*step);
+        ops.push(`${line(bc)} ${xx} ${pt(y)} m ${xx} ${pt(y-side)} l S`);
+        ops.push(`${line(br)} ${pt(x)} ${yy} m ${pt(x+side)} ${yy} l S`);
+      }
+      for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+        const digit = Number(board[r][c]);
+        if (!digit) continue;
+        // Helvetica 数字宽度为字号的 0.556 倍。
+        const left = x + (c+0.5)*step - String(digit).length * font * 0.278;
+        const base = y - (r+0.5)*step - font * 0.35;
+        const ink = tone?.dark && shaded(r,c) ? 1 : 0;
+        ops.push(`${ink} g BT /F1 ${pt(font)} Tf ${pt(left)} ${pt(base)} Td (${digit}) Tj ET`);
+      }
+    }
+    const stream = ops.join('\n');
+    const content = objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`) - 1;
+    pages.push(objects.length + ' 0 R');
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt(width)} ${pt(height)}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${content} 0 R >>`);
+  }
+  objects[2] = `<< /Type /Pages /Count ${pages.length} /Kids [${pages.join(' ')}] >>`;
+  let data = '%PDF-1.4\n';
+  const offsets = ['0000000000 65535 f '];
+  for (let i = 1; i < objects.length; i++) {
+    offsets.push(String(data.length).padStart(10, '0') + ' 00000 n ');
+    data += `${i} 0 obj\n${objects[i]}\nendobj\n`;
+  }
+  data += `xref\n0 ${objects.length}\n${offsets.join('\n')}\ntrailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${data.length}\n%%EOF\n`;
+  return new File([data], 'Sudoku-' + paper + '-' + puzzles.length + '.pdf', { type: 'application/pdf' });
+}
+
+function showPuzzlePdf(size, paper, orientation, puzzles, perPage, tone) {
+  const file = buildPuzzlePdf(size, paper, orientation, puzzles, perPage, tone);
+  const link = document.getElementById('pdfLink');
+  const share = document.getElementById('pdfShare');
+  const overlay = document.getElementById('pdfOverlay');
+  document.getElementById('pdfSummary').textContent =
+    `${paper} · ${puzzles.length} 题 · 每页 ${perPage} 题 · 共 ${Math.ceil(puzzles.length / perPage)} 页`;
+  link.href = URL.createObjectURL(file);
+  const payload = { files: [file] };
+  share.hidden = !navigator.canShare?.(payload);
+  share.onclick = async () => {
+    try { await navigator.share(payload); }
+    catch (err) { if (err.name !== 'AbortError') share.hidden = true; }
+  };
+  overlay.classList.add('show');
+  document.getElementById('pdfClose').onclick = function() {
+    overlay.classList.remove('show');
+    URL.revokeObjectURL(link.href);
+    link.removeAttribute('href');
+    share.onclick = null;
+    this.onclick = null;
+  };
+}
+
+function useMobilePdf() {
+  return getDeviceProfile().type !== 'desktop' || /iPhone|iPad|iPod|Android/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function doPrint(pregenerated, pdf = useMobilePdf()) {
   const paper = pregenerated ? (pregenerated.paper || 'A4') : document.getElementById('printPaper').value;
   const size = pregenerated ? pregenerated.size : parseInt(document.getElementById('printSize').value);
   const difficulty = pregenerated ? pregenerated.difficulty : document.getElementById('printDiff').value;
@@ -1204,7 +1319,7 @@ function doPrint(pregenerated) {
     : (normalizeGivensTarget(size, document.getElementById('printGivens').value) || defaultGivensTarget(size, difficulty));
   const boxToneKey = pregenerated
     ? (BOX_TONE_OPTIONS[pregenerated.boxToneKey] ? pregenerated.boxToneKey : 'green')
-    : (BOX_TONE_OPTIONS[state.boxToneKey] ? state.boxToneKey : 'green');
+    : printToneSelect.value;
   const printTone = pregenerated
     ? (pregenerated.printTone !== false)
     : document.getElementById('printToneToggle').checked;
@@ -1226,7 +1341,10 @@ function doPrint(pregenerated) {
     saveHistory(entry);
   }
 
-  // 直接打印主文档，避免手机打印预览选中 iframe 外的游戏界面。
+  if (pdf) {
+    showPuzzlePdf(size, paper, orientation, puzzles, perPage, printTone ? BOX_TONE_OPTIONS[boxToneKey] : null);
+    return;
+  }
   preparePrintSheets(size, orientation, paper, puzzles, perPage, boxToneKey, printTone);
   window.print();
 }
@@ -1763,6 +1881,10 @@ document.getElementById('saveBtn').addEventListener('click', manualSave);
 
 // 打印
 document.getElementById('printBtn').addEventListener('click', () => {
+  document.getElementById('printGoBtn').hidden = useMobilePdf();
+  printToneSelect.disabled = false;
+  printToneSelect.value = state.boxToneKey;
+  paintToneSelect(printToneSelect, BOX_TONE_OPTIONS[state.boxToneKey]);
   document.getElementById('printSinglesToggle').checked = state.singlesOnly;
   document.getElementById('printToneToggle').checked = true;
   document.getElementById('printSize').value = String(state.boardSize);
@@ -1778,7 +1900,14 @@ document.getElementById('printSize').addEventListener('change', () => {
   updatePrintGivensOptions();
 });
 document.getElementById('printDiff').addEventListener('change', () => updatePrintGivensOptions());
-document.getElementById('printGoBtn').addEventListener('click', () => { document.getElementById('printOverlay').classList.remove('show'); doPrint(); });
+printToneSelect.addEventListener('change', () => paintToneSelect(printToneSelect, BOX_TONE_OPTIONS[printToneSelect.value]));
+document.getElementById('printToneToggle').addEventListener('change', e => { printToneSelect.disabled = !e.target.checked; });
+for (const id of ['printGoBtn', 'pdfBtn']) {
+  document.getElementById(id).addEventListener('click', () => {
+    document.getElementById('printOverlay').classList.remove('show');
+    doPrint(null, id === 'pdfBtn' || useMobilePdf());
+  });
+}
 document.getElementById('printOverlay').addEventListener('click', e => { if (e.target === document.getElementById('printOverlay')) document.getElementById('printOverlay').classList.remove('show'); });
 document.getElementById('clearHistoryBtn').addEventListener('click', clearAllHistory);
 document.getElementById('historyEntries').addEventListener('click', e => {
