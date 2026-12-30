@@ -110,6 +110,11 @@ body {
   background-color: var(--box-tone-a);
 }
 .box.box-tone-b { background-color: var(--box-tone-b); }
+.pencil-tone .box { background-color: var(--blank-bg); }
+.pencil-tone .given:not(:hover, .selected, .same-number) {
+  background-color: var(--given-bg);
+  color: #fff;
+}
 .cell {
   border: 1.1px solid #b9b9b9;
   display: flex; align-items: center; justify-content: center;
@@ -437,6 +442,7 @@ body {
     <span>已知: <span id="givensCount">0</span></span>
     <label class="givens-control">目标已知<select class="givens-select" id="givensSelect"></select></label>
     <label class="givens-control">宫格色<select class="tone-select" id="boxToneSelect"></select></label>
+    <label class="givens-control">配色<select class="tone-select" id="boardStyle"><option value="pencil">深浅</option><option value="original">交替</option></select></label>
     <span>错误: <span class="error-count safe" id="errorCount">0</span></span>
     <label class="setting-row">
       <span class="toggle-switch"><input type="checkbox" id="highlightToggle" checked><span class="toggle-slider"></span></span>同数高亮
@@ -768,6 +774,7 @@ const state = {
   keypadSide: 'left',
   givensTarget: null,
   boxToneKey: 'green',
+  pencil: true,
 };
 
 function boxRows() { return BOARD_CONFIGS[state.boardSize].boxRows; }
@@ -897,7 +904,12 @@ function countGivens(board) {
 }
 function applyBoxTone() {
   const tone = BOX_TONE_OPTIONS[state.boxToneKey] || BOX_TONE_OPTIONS.green;
-  boardEl.classList.toggle('dark-tone', !!tone.dark);
+  const palette = cellPalette(state.boxToneKey, state.pencil);
+  boardStyle.value = state.pencil ? 'pencil' : 'original';
+  boardEl.classList.toggle('pencil-tone', state.pencil);
+  boardEl.classList.toggle('dark-tone', !state.pencil && !!tone.dark);
+  boardEl.style.setProperty('--given-bg', palette.color);
+  boardEl.style.setProperty('--blank-bg', palette.blank || '#fff');
   paintToneSelect(boxToneSelectEl, tone);
   document.documentElement.style.setProperty('--box-tone-b', tone.color);
   const sameNumberColors = state.boxToneKey === 'yellow'
@@ -936,8 +948,9 @@ function updateGivensOptions(target) {
 }
 const printToneSelect = document.getElementById('printToneSelect');
 const printStyle = document.getElementById('printStyle');
+const boardStyle = document.getElementById('boardStyle');
 
-function printPalette(key, pencil) {
+function cellPalette(key, pencil) {
   const tone = BOX_TONE_OPTIONS[key];
   if (!pencil) return tone;
   const dark = tone.dark ? tone : BOX_TONE_OPTIONS[{
@@ -1355,7 +1368,7 @@ function doPrint(pregenerated, pdf = useMobilePdf()) {
     ? (pregenerated.printTone !== false)
     : document.getElementById('printToneToggle').checked;
   const pencil = pregenerated ? pregenerated.pencil === true : printStyle.value === 'pencil';
-  const tone = printTone ? printPalette(boxToneKey, pencil) : null;
+  const tone = printTone ? cellPalette(boxToneKey, pencil) : null;
 
   let puzzles;
   if (pregenerated) {
@@ -1555,6 +1568,7 @@ function doSave() {
     singlesOnly: state.singlesOnly,
     givensTarget: normalizeGivensTarget(state.boardSize, state.givensTarget),
     boxToneKey: state.boxToneKey,
+    pencil: state.pencil,
     savedAt: Date.now()
   };
   try { localStorage.setItem('sudoku_saved_game', JSON.stringify(saveData)); } catch(e) {}
@@ -1602,6 +1616,7 @@ function checkRestore() {
         state.singlesOnly = data.singlesOnly !== false;
         state.givensTarget = data.givensTarget || defaultGivensTarget(state.boardSize, state.difficulty);
         state.boxToneKey = BOX_TONE_OPTIONS[data.boxToneKey] ? data.boxToneKey : 'green';
+        state.pencil = data.pencil !== false;
         if (rebuildDOM) buildBoardDOM();
         updateSizeUI(); updateDiffUI();
         document.getElementById('highlightToggle').checked = state.highlightEnabled;
@@ -1680,6 +1695,7 @@ function validateSavedGame(data) {
   if (data.singlesOnly !== undefined && typeof data.singlesOnly !== 'boolean') return false;
   if (data.givensTarget !== undefined && normalizeGivensTarget(data.boardSize, data.givensTarget) !== data.givensTarget) return false;
   if (data.boxToneKey !== undefined && !BOX_TONE_OPTIONS[data.boxToneKey]) return false;
+  if (data.pencil !== undefined && typeof data.pencil !== 'boolean') return false;
   if (!Array.isArray(data.givenMask) || data.givenMask.length !== data.boardSize) return false;
   for (let r = 0; r < data.boardSize; r++) {
     const row = data.givenMask[r];
@@ -1872,6 +1888,10 @@ givensSelectEl.addEventListener('change', () => {
   state.givensTarget = normalizeGivensTarget(state.boardSize, givensSelectEl.value) || defaultGivensTarget(state.boardSize, state.difficulty);
   startGame(state.boardSize, state.difficulty);
 });
+boardStyle.addEventListener('change', () => {
+  state.pencil = boardStyle.value === 'pencil';
+  applyBoxTone();
+});
 boxToneSelectEl.addEventListener('change', () => {
   state.boxToneKey = BOX_TONE_OPTIONS[boxToneSelectEl.value] ? boxToneSelectEl.value : 'green';
   applyBoxTone();
@@ -1917,6 +1937,7 @@ document.getElementById('saveBtn').addEventListener('click', manualSave);
 document.getElementById('printBtn').addEventListener('click', () => {
   document.getElementById('printGoBtn').hidden = useMobilePdf();
   printStyle.disabled = printToneSelect.disabled = false;
+  printStyle.value = boardStyle.value;
   printToneSelect.value = state.boxToneKey;
   paintToneSelect(printToneSelect, BOX_TONE_OPTIONS[state.boxToneKey]);
   document.getElementById('printSinglesToggle').checked = state.singlesOnly;
