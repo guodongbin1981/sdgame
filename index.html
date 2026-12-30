@@ -1172,11 +1172,17 @@ function updatePrintPerPageOptions() {
   select.value = String(Math.min(current, cap));
 }
 
+function defaultPrintGivens(size, difficulty) {
+  return size === 9 && difficulty === 'medium' ? 28 : defaultGivensTarget(size, difficulty);
+}
+
 function updatePrintGivensOptions(preferredTarget) {
   const size = parseInt(document.getElementById('printSize').value);
   const difficulty = document.getElementById('printDiff').value;
   const select = document.getElementById('printGivens');
-  const selected = normalizeGivensTarget(size, preferredTarget) || defaultGivensTarget(size, difficulty);
+  const custom = normalizeGivensTarget(size, preferredTarget);
+  const selected = custom && custom !== defaultGivensTarget(size, difficulty)
+    ? custom : defaultPrintGivens(size, difficulty);
   const values = getGivensOptions(size);
   if (!values.includes(selected)) values.push(selected);
   values.sort((a, b) => b - a);
@@ -1188,6 +1194,10 @@ function updatePrintGivensOptions(preferredTarget) {
     select.appendChild(option);
   });
   select.value = String(selected);
+}
+
+function shadedCell(tone, r, c, br, bc) {
+  return !!tone && (!!tone.blank || (Math.floor(r / br) + Math.floor(c / bc)) % 2 === 1);
 }
 
 function preparePrintSheets(size, orientation, paper, puzzles, perPage, tone) {
@@ -1224,7 +1234,7 @@ function preparePrintSheets(size, orientation, paper, puzzles, perPage, tone) {
       const row = table.insertRow();
       for (let c = 0; c < size; c++) {
         const cell = row.insertCell();
-        if (tone && (Math.floor(r / br) + Math.floor(c / bc)) % 2 === 1) cell.classList.add('tone-b');
+        if (shadedCell(tone, r, c, br, bc)) cell.classList.add('tone-b');
         if (c % bc === 0) cell.classList.add('thick-left');
         if (r % br === 0) cell.classList.add('thick-top');
         cell.textContent = Number(puzzle[r][c]) || '';
@@ -1252,7 +1262,7 @@ function buildPuzzlePdf(size, paper, orientation, puzzles, perPage, tone) {
       const board = puzzles[start + i].puzzle;
       const x = (i % cols + 0.5) * width / cols - side / 2;
       const y = height - (Math.floor(i / cols) + 0.5) * height / rows + side / 2;
-      const shaded = (r, c) => (Math.floor(r / br) + Math.floor(c / bc)) % 2;
+      const shaded = (r, c) => shadedCell(tone, r, c, br, bc);
       if (tone) {
         ops.push(rgb(tone.blank || tone.color) + ' rg');
         for (let r = 0; r < size; r += br) for (let c = 0; c < size; c += bc) {
@@ -1261,7 +1271,7 @@ function buildPuzzlePdf(size, paper, orientation, puzzles, perPage, tone) {
         if (tone.blank) {
           ops.push(rgb(tone.color) + ' rg');
           for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
-            if (shaded(r,c) && board[r][c]) ops.push(`${pt(x+c*step)} ${pt(y-(r+1)*step)} ${pt(step)} ${pt(step)} re f`);
+            if (board[r][c]) ops.push(`${pt(x+c*step)} ${pt(y-(r+1)*step)} ${pt(step)} ${pt(step)} re f`);
           }
         }
       }
@@ -1337,7 +1347,7 @@ function doPrint(pregenerated, pdf = useMobilePdf()) {
   const singlesOnly = pregenerated ? (pregenerated.singlesOnly !== false) : document.getElementById('printSinglesToggle').checked;
   const givensTarget = pregenerated
     ? (normalizeGivensTarget(size, pregenerated.givensTarget) || defaultGivensTarget(size, difficulty))
-    : (normalizeGivensTarget(size, document.getElementById('printGivens').value) || defaultGivensTarget(size, difficulty));
+    : (normalizeGivensTarget(size, document.getElementById('printGivens').value) || defaultPrintGivens(size, difficulty));
   const boxToneKey = pregenerated
     ? (BOX_TONE_OPTIONS[pregenerated.boxToneKey] ? pregenerated.boxToneKey : 'green')
     : printToneSelect.value;
