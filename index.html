@@ -497,7 +497,7 @@ body {
     <div class="print-row"><label>唯一候选</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printSinglesToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
     <div class="print-row"><label>打印底色</label><label class="setting-row"><span class="toggle-switch"><input type="checkbox" id="printToneToggle" checked><span class="toggle-slider"></span></span>开启</label></div>
     <div class="print-row"><label for="printToneSelect">宫格色</label><select id="printToneSelect"></select></div>
-    <div class="print-row"><label for="printStyle">打印风格</label><select id="printStyle"><option value="pencil">铅笔书写（浅底空格）</option><option value="original">原有风格（整宫同色）</option></select></div>
+    <div class="print-row"><label for="printStyle">打印风格</label><select id="printStyle"><option value="pencil">铅笔书写（白底空格）</option><option value="original">原有风格（整宫同色）</option></select></div>
     <p style="font-size:12px;color:#555;margin-top:8px;">每页两题时，纵向上下对折，横向左右对折。请在打印窗口选择相同纸张和方向，缩放 100%，每张纸打印 1 页，关闭页眉页脚。若无底色，请开启“背景图形”。双面及翻转方式在打印窗口设置。</p>
     <button id="printGoBtn" type="button">预览并打印</button>
     <button id="pdfBtn" type="button">生成 PDF</button>
@@ -956,11 +956,7 @@ function cellPalette(key, pencil) {
   const dark = tone.dark ? tone : BOX_TONE_OPTIONS[{
     green: 'forest', blue: 'ocean', yellow: 'amber', pink: 'berry', violet: 'plum', peach: 'amber'
   }[key]];
-  // 空格只保留少量色彩，避免底色盖住铅笔笔迹。
-  const mix = tone.dark ? 0.15 : 0.6;
-  const blank = tone.color.replace(/[0-9a-f]{2}/gi, hex =>
-    Math.round(255 - (255 - parseInt(hex, 16)) * mix).toString(16).padStart(2, '0'));
-  return { ...dark, blank: key === 'yellow' ? '#fffad6' : blank };
+  return { ...dark, blank: '#ffffff' };
 }
 function paintToneSelect(select, tone) {
   select.style.backgroundColor = tone.color;
